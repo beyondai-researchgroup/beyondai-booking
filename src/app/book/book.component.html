@@ -1,0 +1,159 @@
+<div class="page-wrapper">
+  <div class="book-wrap">
+    <header class="book-head">
+      <h1 class="book-title">{{ 'BOOK.TITLE' | translate }}</h1>
+      <p class="book-study">{{ st().studyName }}</p>
+    </header>
+
+    @if (justBooked(); as jb) {
+      <div class="notice notice--ok" role="status">
+        <strong>{{ (jb.changed ? 'BOOK.JUST_CHANGED' : 'BOOK.JUST_BOOKED') | translate }}</strong>
+        <span>{{ (jb.emailSent ? 'BOOK.EMAIL_SENT' : 'BOOK.EMAIL_PENDING') | translate }}</span>
+      </div>
+    }
+    @if (cancelled()) {
+      <div class="notice" role="status">
+        <strong>{{ 'BOOK.CANCELLED' | translate }}</strong>
+        <span>{{ 'BOOK.CANCELLED_TEXT' | translate }}</span>
+      </div>
+    }
+    @if (error(); as e) {
+      <div class="notice notice--error" role="alert">
+        <span>{{ errorKey(e) | translate }}</span>
+      </div>
+    }
+
+    @if (reservation(); as r) {
+      @if (!changing()) {
+        <section class="card booked" aria-labelledby="booked-heading">
+          <p class="eyebrow" id="booked-heading">{{ 'BOOK.YOUR_SLOT' | translate }}</p>
+          <p class="booked-day">{{ formatDay(r.slot.date) }}</p>
+          <p class="booked-time">{{ r.slot.time }} – {{ endTime(r.slot.time, r.slot.durationMinutes) }}</p>
+          <dl class="facts">
+            <div>
+              <dt>{{ 'BOOK.DURATION' | translate }}</dt>
+              <dd>{{ r.slot.durationMinutes }} {{ 'BOOK.MINUTES' | translate }}</dd>
+            </div>
+            <div>
+              <dt>{{ 'BOOK.PLACE' | translate }}</dt>
+              <dd>
+                @if (r.slot.kind === 'ONLINE') {
+                  {{ 'BOOK.ONLINE' | translate }}
+                  @if (r.slot.meetingUrl) {
+                    <a class="inline-link" [href]="r.slot.meetingUrl" target="_blank" rel="noopener noreferrer">{{ 'BOOK.JOIN_LINK' | translate }}</a>
+                  }
+                } @else {
+                  {{ r.slot.location }}
+                }
+              </dd>
+            </div>
+          </dl>
+
+          @if (isShared()) {
+            <p class="hint">{{ 'BOOK.SHARED_MANAGE_HINT' | translate }}</p>
+          } @else if (r.canCancel) {
+            <p class="hint">{{ 'BOOK.CAN_CANCEL_UNTIL' | translate }} <strong>{{ formatInstant(r.cancelUntil) }}</strong>.</p>
+            @if (confirmingCancel()) {
+              <div class="confirm-box" role="alertdialog" aria-labelledby="cancel-q">
+                <p id="cancel-q">{{ 'BOOK.CANCEL_QUESTION' | translate }}</p>
+                <div class="btn-row">
+                  <button type="button" class="btn-danger" [disabled]="busy()" (click)="cancelBooking()">{{ 'BOOK.CANCEL_YES' | translate }}</button>
+                  <button type="button" class="btn-ghost" [disabled]="busy()" (click)="confirmingCancel.set(false)">{{ 'BOOK.CANCEL_NO' | translate }}</button>
+                </div>
+              </div>
+            } @else {
+              <div class="btn-row">
+                <button type="button" class="btn-ghost" (click)="startChange()" [disabled]="!hasAnySlot()">{{ 'BOOK.CHANGE' | translate }}</button>
+                <button type="button" class="btn-ghost btn-ghost--danger" (click)="confirmingCancel.set(true)">{{ 'BOOK.CANCEL' | translate }}</button>
+              </div>
+              @if (!hasAnySlot()) {
+                <p class="hint">{{ 'BOOK.NO_OTHER_SLOTS' | translate }}</p>
+              }
+            }
+          } @else {
+            <p class="hint">{{ (st().config.allowCancel ? 'BOOK.CANCEL_DEADLINE_PASSED' : 'BOOK.CANCEL_DISABLED') | translate }}</p>
+          }
+        </section>
+      }
+    }
+
+    @if (showPicker()) {
+      <section class="picker" aria-labelledby="picker-heading">
+        <div class="picker-head">
+          <h2 class="picker-title" id="picker-heading">{{ (changing() ? 'BOOK.PICK_NEW' : 'BOOK.PICK') | translate }}</h2>
+          @if (changing()) {
+            <button type="button" class="btn-ghost btn-ghost--small" (click)="stopChange()">{{ 'BOOK.KEEP_CURRENT' | translate }}</button>
+          }
+        </div>
+
+        @if (!hasAnySlot()) {
+          <div class="card empty">
+            <p>{{ 'BOOK.NO_SLOTS' | translate }}</p>
+          </div>
+        } @else {
+          <div class="picker-grid">
+            <div class="card cal">
+              <div class="cal-head">
+                <button type="button" class="cal-nav" (click)="shiftMonth(-1)" [disabled]="!hasMonthPrev()" [attr.aria-label]="'BOOK.PREV_MONTH' | translate">‹</button>
+                <span class="cal-month">{{ monthLabel() }}</span>
+                <button type="button" class="cal-nav" (click)="shiftMonth(1)" [attr.aria-label]="'BOOK.NEXT_MONTH' | translate">›</button>
+              </div>
+              <div class="cal-grid" role="grid">
+                @for (w of weekdays(); track w) {
+                  <span class="cal-dow" role="columnheader">{{ w }}</span>
+                }
+                @for (c of cells(); track c.key) {
+                  @if (c.date) {
+                    <button type="button" class="cal-day" role="gridcell"
+                            [class.has-free]="c.hasFree" [class.all-full]="c.allFull" [class.today]="c.today" [class.selected]="c.date === selectedDate()"
+                            [disabled]="!c.hasFree && !c.allFull" (click)="selectDay(c)"
+                            [attr.aria-label]="formatDay(c.date)" [attr.aria-pressed]="c.date === selectedDate()">{{ c.day }}</button>
+                  } @else {
+                    <span class="cal-empty" aria-hidden="true"></span>
+                  }
+                }
+              </div>
+              <p class="cal-legend"><span class="dot dot--free"></span>{{ 'BOOK.LEGEND_FREE' | translate }}<span class="dot dot--full"></span>{{ 'BOOK.LEGEND_FULL' | translate }}</p>
+            </div>
+
+            <div class="card times">
+              @if (selectedDate(); as d) {
+                <p class="times-day">{{ formatDay(d) }}</p>
+                <ul class="slot-list">
+                  @for (s of daySlots(); track s.id) {
+                    <li>
+                      <button type="button" class="slot" [class.selected]="s.id === selectedSlotId()" [disabled]="s.free <= 0" (click)="selectSlot(s)" [attr.aria-pressed]="s.id === selectedSlotId()">
+                        <span class="slot-time">{{ s.time }} – {{ endTime(s.time, s.durationMinutes) }}</span>
+                        <span class="slot-meta">
+                          {{ s.kind === 'ONLINE' ? ('BOOK.ONLINE' | translate) : (s.location || ('BOOK.IN_PERSON' | translate)) }}
+                          @if (s.capacity > 1) {
+                            <span class="slot-places">· {{ s.free > 0 ? (('BOOK.PLACES_LEFT' | translate) + ' ' + s.free + '/' + s.capacity) : ('BOOK.FULL' | translate) }}</span>
+                          } @else if (s.free <= 0) {
+                            <span class="slot-places">· {{ 'BOOK.TAKEN' | translate }}</span>
+                          }
+                        </span>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="hint">{{ 'BOOK.PICK_A_DAY' | translate }}</p>
+              }
+
+              @if (selectedSlot(); as sel) {
+                <div class="summary">
+                  <p class="eyebrow">{{ 'BOOK.SUMMARY' | translate }}</p>
+                  <p class="summary-main">{{ formatDay(sel.date) }} · {{ sel.time }} – {{ endTime(sel.time, sel.durationMinutes) }}</p>
+                  <p class="summary-sub">{{ sel.durationMinutes }} {{ 'BOOK.MINUTES' | translate }} · {{ sel.kind === 'ONLINE' ? ('BOOK.ONLINE' | translate) : sel.location }}</p>
+                  <button type="button" class="btn-primary" [disabled]="busy()" (click)="confirm()">
+                    @if (busy()) { {{ 'BOOK.SAVING' | translate }} } @else { {{ (changing() ? 'BOOK.CONFIRM_CHANGE' : 'BOOK.CONFIRM') | translate }} }
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </section>
+    }
+  </div>
+</div>
