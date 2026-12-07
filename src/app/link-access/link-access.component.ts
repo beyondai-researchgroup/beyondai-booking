@@ -78,6 +78,13 @@ export class LinkAccessComponent implements OnInit {
     }
 
     const access = { kind, token } as const;
+    // The participant's own page of steps (when the research has one): the booking page offers the way back to it.
+    if (kind === 'link') {
+      try { sessionStorage.removeItem('beyondai-portal-url'); } catch { /* ignore */ }
+      fetch(`/api/link/${encodeURIComponent(token)}/portal`).then((r) => r.json()).then((b) => {
+        if (typeof b?.url === 'string' && /^https?:\/\//i.test(b.url)) { try { sessionStorage.setItem('beyondai-portal-url', b.url); } catch { /* ignore */ } }
+      }).catch(() => { /* the page works without it */ });
+    }
     const result = await this.db.resolve(access);
     // Whether this research shows the BeyondAI logo / name (the answer carries it, and so do errors that know the research).
     const brandFlag = result.ok ? (result.alreadyBooked ? result.showBranding : result.state.showBranding) : result.showBranding;

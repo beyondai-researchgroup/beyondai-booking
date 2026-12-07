@@ -35,6 +35,9 @@ export class BookComponent {
   private stateService = inject(StateService);
   private translate = inject(TranslateService);
 
+  /** The way back to the participant's own page of steps, when the research has one. */
+  readonly portalUrl: string | null = (() => { try { return sessionStorage.getItem('beyondai-portal-url'); } catch { return null; } })();
+
   readonly session = computed(() => this.stateService.session()!);
   readonly st = computed<BookingState>(() => this.session().state);
   readonly reservation = computed(() => this.st().reservation);

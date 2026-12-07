@@ -93,6 +93,11 @@ function ctxFromRow(mode, row, participant) {
       id: row.StepId,
       allowCancel: cfg.allowCancel !== false,
       cancelDeadlineHours: Number.isInteger(cfg.cancelDeadlineHours) ? cfg.cancelDeadlineHours : 24,
+      // Minimum time between the end of the participant's booking in the previous booking step and the start of this one (null = no rule).
+      minGapMinutes: Number.isInteger(cfg.minGapMinutes) && cfg.minGapMinutes >= 0 ? cfg.minGapMinutes : null,
+      // Optional thank-you written by the researcher (shown after the booking and in the confirmation e-mail).
+      thanksSr: typeof cfg.thanksSr === 'string' && cfg.thanksSr.trim() ? cfg.thanksSr.trim() : null,
+      thanksEn: typeof cfg.thanksEn === 'string' && cfg.thanksEn.trim() ? cfg.thanksEn.trim() : null,
     },
   };
 }
@@ -196,9 +201,36 @@ async function notifyEngine(participantGuid, { start = false } = {}) {
 // ── What a participant sees ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const slotShape = (r) => ({ id: r.Id, date: r.Date, time: r.Time, durationMinutes: r.DurationMinutes, kind: r.Kind, location: r.Location ?? null });
 
+/**
+ * The window a booking of this step has to fall in, because of the participant's bookings in the OTHER booking steps of the research
+ * (two-session studies): it may not start before `earliest` (their earlier booking ends + this step's gap) and may not end after `latestEnd`
+ * (their later booking starts - that step's gap). null on a side = no limit there.
+ */
+async function bookingBounds(sql, ctx) {
+  const guid = ctx.participant?.Guid;
+  if (!guid) return { earliest: null, latestEnd: null };
+  const rows = await sql`
+    SELECT
+      (SELECT ((s."SlotDate" + s."StartTime") AT TIME ZONE 'Europe/Belgrade') + s."DurationMinutes" * INTERVAL '1 minute' + ${ctx.step.minGapMinutes ?? 0} * INTERVAL '1 minute'
+       FROM "BookingReservation" r JOIN "BookingSlot" s ON s."Id" = r."SlotId"
+       JOIN "ResearchProtocolStep" ps ON ps."Id" = r."StepId" JOIN "ResearchProtocolStep" cur ON cur."Id" = ${ctx.step.id}
+       WHERE ${ctx.step.minGapMinutes !== null} AND r."ParticipantGuid" = ${guid} AND r."CancelledAt" IS NULL
+         AND ps."ResearchId" = cur."ResearchId" AND ps."StepType" = 'SLOT_BOOKING' AND ps."SortOrder" < cur."SortOrder"
+       ORDER BY ps."SortOrder" DESC LIMIT 1) AS "Earliest",
+      (SELECT ((s."SlotDate" + s."StartTime") AT TIME ZONE 'Europe/Belgrade') - COALESCE((ps."Config"->>'minGapMinutes')::int, 0) * INTERVAL '1 minute'
+       FROM "BookingReservation" r JOIN "BookingSlot" s ON s."Id" = r."SlotId"
+       JOIN "ResearchProtocolStep" ps ON ps."Id" = r."StepId" JOIN "ResearchProtocolStep" cur ON cur."Id" = ${ctx.step.id}
+       WHERE r."ParticipantGuid" = ${guid} AND r."CancelledAt" IS NULL AND (ps."Config"->>'minGapMinutes') IS NOT NULL
+         AND ps."ResearchId" = cur."ResearchId" AND ps."StepType" = 'SLOT_BOOKING' AND ps."SortOrder" > cur."SortOrder"
+       ORDER BY ps."SortOrder" ASC LIMIT 1) AS "LatestEnd"
+  `;
+  return { earliest: rows[0]?.Earliest ?? null, latestEnd: rows[0]?.LatestEnd ?? null };
+}
+
 /** Free and full slots the participant may see: open, in the future, and fitting their group / task filters. */
 async function visibleSlots(sql, ctx) {
   const p = ctx.participant;
+  const bounds = await bookingBounds(sql, ctx);
   const rows = await sql`
     SELECT "Id", TO_CHAR("SlotDate", 'YYYY-MM-DD') AS "Date", TO_CHAR("StartTime", 'HH24:MI') AS "Time", "DurationMinutes", "Capacity", "BookedCount", "Kind", "Location"
     FROM "BookingSlot"
@@ -206,6 +238,8 @@ async function visibleSlots(sql, ctx) {
       AND (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') > NOW()
       AND ("GroupId" IS NULL OR "GroupId" = ${p.GroupId})
       AND ("ResearchTaskId" IS NULL OR "ResearchTaskId" = ${p.ResearchTaskId})
+      AND (${bounds.earliest}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') >= ${bounds.earliest}::timestamptz)
+      AND (${bounds.latestEnd}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') + "DurationMinutes" * INTERVAL '1 minute' <= ${bounds.latestEnd}::timestamptz)
     ORDER BY "SlotDate", "StartTime", "Id"
   `;
   return rows.map((r) => ({ ...slotShape(r), capacity: r.Capacity, free: Math.max(0, r.Capacity - r.BookedCount) }));
@@ -245,6 +279,9 @@ async function buildState(sql, ctx, requestedLang) {
     studyName: ctx.research.name,
     showBranding: ctx.research.showBranding,
     config: { allowCancel: ctx.step.allowCancel, cancelDeadlineHours: ctx.step.cancelDeadlineHours },
+    thanks: (participantLang(ctx, requestedLang) === 'en' ? ctx.step.thanksEn : ctx.step.thanksSr) ?? null,
+    // The booking has to start after this moment (two-session studies: after the earlier booking plus the gap). Shown as a hint.
+    earliestStart: (await bookingBounds(sql, ctx)).earliest,
     reservation: reservation && {
       slot: reservation.slot, canCancel: reservation.canCancel, cancelUntil: reservation.cancelUntil, manageToken: reservation.cancelToken,
     },
@@ -268,6 +305,7 @@ async function refusalReason(sql, ctx, slotId) {
 
 async function book(sql, ctx, slotId) {
   const p = ctx.participant;
+  const bounds = await bookingBounds(sql, ctx);
   const cancelToken = crypto.randomBytes(24).toString('base64url');
   try {
     // The UPDATE re-checks its WHERE after waiting for the slot's row lock, so two simultaneous bookings of the last place cannot
@@ -278,6 +316,8 @@ async function book(sql, ctx, slotId) {
         WHERE "Id" = ${slotId} AND "StepId" = ${ctx.step.id} AND "Active" = TRUE AND "BookedCount" < "Capacity"
           AND (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') > NOW()
           AND ("GroupId" IS NULL OR "GroupId" = ${p.GroupId}) AND ("ResearchTaskId" IS NULL OR "ResearchTaskId" = ${p.ResearchTaskId})
+          AND (${bounds.earliest}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') >= ${bounds.earliest}::timestamptz)
+          AND (${bounds.latestEnd}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') + "DurationMinutes" * INTERVAL '1 minute' <= ${bounds.latestEnd}::timestamptz)
         RETURNING "Id", "StepId"
       )
       INSERT INTO "BookingReservation" ("SlotId","StepId","ParticipantGuid","CancelToken")
@@ -295,12 +335,15 @@ async function book(sql, ctx, slotId) {
 /** Moves the participant's active booking to another slot, in one statement: when the new slot is taken, the old booking is untouched. */
 async function move(sql, ctx, slotId) {
   const p = ctx.participant;
+  const bounds = await bookingBounds(sql, ctx);
   const rows = await sql`
     WITH ns AS (
       UPDATE "BookingSlot" SET "BookedCount" = "BookedCount" + 1
       WHERE "Id" = ${slotId} AND "StepId" = ${ctx.step.id} AND "Active" = TRUE AND "BookedCount" < "Capacity"
         AND (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') > NOW()
         AND ("GroupId" IS NULL OR "GroupId" = ${p.GroupId}) AND ("ResearchTaskId" IS NULL OR "ResearchTaskId" = ${p.ResearchTaskId})
+        AND (${bounds.earliest}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') >= ${bounds.earliest}::timestamptz)
+        AND (${bounds.latestEnd}::timestamptz IS NULL OR (("SlotDate" + "StartTime") AT TIME ZONE 'Europe/Belgrade') + "DurationMinutes" * INTERVAL '1 minute' <= ${bounds.latestEnd}::timestamptz)
         AND EXISTS (SELECT 1 FROM "BookingReservation" x WHERE x."StepId" = ${ctx.step.id} AND x."ParticipantGuid" = ${p.Guid} AND x."CancelledAt" IS NULL AND x."SlotId" <> ${slotId})
       RETURNING "Id"
     ), old AS (
@@ -380,6 +423,7 @@ async function sendConfirmation(sql, ctx, reservation, { changed = false, lang }
     manageUrl: `${appUrl()}/m/${reservation.cancelToken}`,
     canManage: reservation.canCancel,
     manageUntil: reservation.cancelUntil,
+    thanks: (l === 'en' ? ctx.step.thanksEn : ctx.step.thanksSr) ?? null,
   });
   const fromName = ctx.research.branding.senderName ?? ctx.research.name;
   try {
@@ -470,6 +514,29 @@ function mountKnownParticipant(kind, resolver) {
     await runAction(sql, result.ctx, req.params.action, req.body ?? {}, res);
   }));
 }
+// The participant's own page of steps (a research that uses one): the booking page offers the way back to it.
+app.get('/api/link/:token/portal', async (req, res) => {
+  const token = req.params.token;
+  if (typeof token !== 'string' || !token || token.length > 64) {
+    res.status(400).json({ error: 'Invalid token' });
+    return;
+  }
+  try {
+    const rows = await getDb()`
+      SELECT pl."Token" FROM "ProtocolStepLink" l
+      JOIN "Participant" p ON p."Guid" = l."ParticipantGuid"
+      JOIN "Research" r ON r."Id" = p."ResearchId"
+      JOIN "ParticipantPortalLink" pl ON pl."ParticipantGuid" = p."Guid"
+      WHERE l."Token" = ${token} AND r."UseProgressPortal" = TRUE LIMIT 1
+    `;
+    const base = (process.env.FORMS_APP_URL || 'http://localhost:4306').replace(/\/$/, '');
+    res.json({ url: rows.length ? `${base}/p/${rows[0].Token}` : null });
+  } catch (err) {
+    console.error('[DB] portal lookup error:', err);
+    res.json({ url: null });
+  }
+});
+
 mountKnownParticipant('link', resolvePersonal);
 mountKnownParticipant('manage', resolveManage);
 

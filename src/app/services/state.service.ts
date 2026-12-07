@@ -39,6 +39,10 @@ export interface BookingState {
   /** false = the researcher hides the BeyondAI logo / name from participants of this research. */
   showBranding?: boolean;
   config: { allowCancel: boolean; cancelDeadlineHours: number };
+  /** The researcher's thank-you for this booking step (in the participant's language), if one was written. */
+  thanks?: string | null;
+  /** ISO moment the booking has to start after (a two-session study: after the earlier booking plus the gap), null = no limit. */
+  earliestStart?: string | null;
   reservation: BookingReservation | null;
   slots: BookingSlot[];
 }

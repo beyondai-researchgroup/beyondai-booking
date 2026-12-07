@@ -32,6 +32,10 @@
   },
   "BOOK": {
     "TITLE": "Izbor termina",
+    "STEPS": "Koraci",
+    "STEP_DAY": "Dan",
+    "STEP_TIME": "Termin",
+    "STEP_CONFIRM": "Potvrda",
     "YOUR_SLOT": "Vaš termin",
     "JUST_BOOKED": "Termin je rezervisan.",
     "JUST_CHANGED": "Termin je promenjen.",
@@ -78,6 +82,8 @@
     "ERR_NO_BOOKING": "Nemate aktivnu rezervaciju.",
     "ERR_SAME_SLOT": "To je već Vaš termin. Izaberite drugi.",
     "ERR_TOO_MANY_REQUESTS": "Previše pokušaja. Sačekajte nekoliko minuta pa pokušajte ponovo.",
-    "ERR_GENERIC": "Došlo je do greške. Pokušajte ponovo."
+    "ERR_GENERIC": "Došlo je do greške. Pokušajte ponovo.",
+    "EARLIEST_HINT": "Prikazani su termini koji počinju posle {{time}}.",
+    "BACK_TO_STEPS": "Nazad na moje korake"
   }
 }

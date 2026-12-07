@@ -98,7 +98,7 @@ export function googleCalendarUrl({ title, date, time, durationMinutes, location
  *           manageUrl: string, canManage: boolean, manageUntil?: Date|null }} args
  * @returns {{ subject: string, html: string }}
  */
-export function buildBookingConfirmationEmail(lang, { changed = false, senderName, hideContact = false, slot, manageUrl, canManage, manageUntil = null }) {
+export function buildBookingConfirmationEmail(lang, { changed = false, senderName, hideContact = false, slot, manageUrl, canManage, manageUntil = null, thanks = null }) {
   const t = COPY[lang] ?? COPY.sr;
   const brand = escapeHtml(senderName?.trim() || DEFAULT_SENDER_NAME);
   const subject = changed ? t.subjectChanged : t.subjectBooked;
@@ -135,6 +135,7 @@ export function buildBookingConfirmationEmail(lang, { changed = false, senderNam
           <td style="padding:32px;">
             <h1 style="margin:0 0 16px;font-size:22px;color:#1a2e1a;">${changed ? t.headingChanged : t.headingBooked}</h1>
             <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#374151;">${changed ? t.introChanged : t.introBooked}</p>
+            ${thanks ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#1a2e1a;font-weight:600;white-space:pre-line;">${escapeHtml(thanks)}</p>` : ''}
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:20px;padding:16px;background:#eaf2ec;border-radius:8px;">
               <tr><td style="padding:12px 16px;">
                 <table role="presentation" cellpadding="0" cellspacing="0">${row(t.when, escapeHtml(when))}${row(t.duration, `${slot.durationMinutes} ${escapeHtml(t.minutes)}`)}${where ? row(t.where, where) : ''}

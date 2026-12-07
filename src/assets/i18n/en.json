@@ -32,6 +32,10 @@
   },
   "BOOK": {
     "TITLE": "Choose a time slot",
+    "STEPS": "Steps",
+    "STEP_DAY": "Day",
+    "STEP_TIME": "Time",
+    "STEP_CONFIRM": "Confirm",
     "YOUR_SLOT": "Your time slot",
     "JUST_BOOKED": "Your time slot is booked.",
     "JUST_CHANGED": "Your time slot was changed.",
@@ -78,6 +82,8 @@
     "ERR_NO_BOOKING": "You have no active booking.",
     "ERR_SAME_SLOT": "That is already your slot. Please choose another one.",
     "ERR_TOO_MANY_REQUESTS": "Too many attempts. Please wait a few minutes and try again.",
-    "ERR_GENERIC": "Something went wrong. Please try again."
+    "ERR_GENERIC": "Something went wrong. Please try again.",
+    "EARLIEST_HINT": "Only slots starting after {{time}} are shown.",
+    "BACK_TO_STEPS": "Back to my steps"
   }
 }

@@ -5,6 +5,18 @@
       <p class="book-study">{{ st().studyName }}</p>
     </header>
 
+    @if (showPicker() && hasAnySlot()) {
+      <ol class="steps" [attr.aria-label]="'BOOK.STEPS' | translate">
+        <li class="step" [class.step--done]="selectedDate()" [class.step--now]="!selectedDate()"><span class="step-n">1</span>{{ 'BOOK.STEP_DAY' | translate }}</li>
+        <li class="step" [class.step--done]="selectedSlot()" [class.step--now]="selectedDate() && !selectedSlot()"><span class="step-n">2</span>{{ 'BOOK.STEP_TIME' | translate }}</li>
+        <li class="step" [class.step--now]="selectedSlot()"><span class="step-n">3</span>{{ 'BOOK.STEP_CONFIRM' | translate }}</li>
+      </ol>
+    }
+
+    @if (st().earliestStart; as earliest) {
+      <p class="notice" data-testid="earliest-hint" role="note">{{ 'BOOK.EARLIEST_HINT' | translate: { time: formatInstant(earliest) } }}</p>
+    }
+
     @if (justBooked(); as jb) {
       <div class="notice notice--ok" role="status">
         <strong>{{ (jb.changed ? 'BOOK.JUST_CHANGED' : 'BOOK.JUST_BOOKED') | translate }}</strong>
@@ -26,16 +38,25 @@
     @if (reservation(); as r) {
       @if (!changing()) {
         <section class="card booked" aria-labelledby="booked-heading">
-          <p class="eyebrow" id="booked-heading">{{ 'BOOK.YOUR_SLOT' | translate }}</p>
+          <div class="booked-top">
+            <span class="booked-check"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+            <p class="eyebrow" id="booked-heading">{{ 'BOOK.YOUR_SLOT' | translate }}</p>
+          </div>
+          @if (st().thanks; as thanks) {
+            <p class="booked-thanks" data-testid="booking-thanks">{{ thanks }}</p>
+          }
+          @if (portalUrl) {
+            <a class="inline-link" data-testid="back-to-steps" [href]="portalUrl">{{ 'BOOK.BACK_TO_STEPS' | translate }}</a>
+          }
           <p class="booked-day">{{ formatDay(r.slot.date) }}</p>
           <p class="booked-time">{{ r.slot.time }} – {{ endTime(r.slot.time, r.slot.durationMinutes) }}</p>
           <dl class="facts">
             <div>
-              <dt>{{ 'BOOK.DURATION' | translate }}</dt>
+              <dt><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{ 'BOOK.DURATION' | translate }}</dt>
               <dd>{{ r.slot.durationMinutes }} {{ 'BOOK.MINUTES' | translate }}</dd>
             </div>
             <div>
-              <dt>{{ 'BOOK.PLACE' | translate }}</dt>
+              <dt><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>{{ 'BOOK.PLACE' | translate }}</dt>
               <dd>
                 @if (r.slot.kind === 'ONLINE') {
                   {{ 'BOOK.ONLINE' | translate }}
@@ -123,21 +144,25 @@
                   @for (s of daySlots(); track s.id) {
                     <li>
                       <button type="button" class="slot" [class.selected]="s.id === selectedSlotId()" [disabled]="s.free <= 0" (click)="selectSlot(s)" [attr.aria-pressed]="s.id === selectedSlotId()">
-                        <span class="slot-time">{{ s.time }} – {{ endTime(s.time, s.durationMinutes) }}</span>
-                        <span class="slot-meta">
-                          {{ s.kind === 'ONLINE' ? ('BOOK.ONLINE' | translate) : (s.location || ('BOOK.IN_PERSON' | translate)) }}
-                          @if (s.capacity > 1) {
-                            <span class="slot-places">· {{ s.free > 0 ? (('BOOK.PLACES_LEFT' | translate) + ' ' + s.free + '/' + s.capacity) : ('BOOK.FULL' | translate) }}</span>
-                          } @else if (s.free <= 0) {
-                            <span class="slot-places">· {{ 'BOOK.TAKEN' | translate }}</span>
-                          }
+                        <span class="slot-top">
+                          <span class="slot-time">{{ s.time }} – {{ endTime(s.time, s.durationMinutes) }}</span>
+                          <span class="slot-dur">{{ s.durationMinutes }} {{ 'BOOK.MINUTES' | translate }}</span>
                         </span>
+                        <span class="slot-meta">
+                          @if (s.kind === 'ONLINE') { <svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg> } @else { <svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg> }
+                          <span class="slot-where">{{ s.kind === 'ONLINE' ? ('BOOK.ONLINE' | translate) : (s.location || ('BOOK.IN_PERSON' | translate)) }}</span>
+                        </span>
+                        @if (s.capacity > 1) {
+                          <span class="slot-badge" [class.slot-badge--full]="s.free <= 0">{{ s.free > 0 ? (('BOOK.PLACES_LEFT' | translate) + ' ' + s.free + '/' + s.capacity) : ('BOOK.FULL' | translate) }}</span>
+                        } @else if (s.free <= 0) {
+                          <span class="slot-badge slot-badge--full">{{ 'BOOK.TAKEN' | translate }}</span>
+                        }
                       </button>
                     </li>
                   }
                 </ul>
               } @else {
-                <p class="hint">{{ 'BOOK.PICK_A_DAY' | translate }}</p>
+                <p class="hint hint--center">{{ 'BOOK.PICK_A_DAY' | translate }}</p>
               }
 
               @if (selectedSlot(); as sel) {
